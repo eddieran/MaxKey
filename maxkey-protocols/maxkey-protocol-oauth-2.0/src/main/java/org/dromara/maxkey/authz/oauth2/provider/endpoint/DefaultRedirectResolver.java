@@ -40,7 +40,16 @@ public class DefaultRedirectResolver implements RedirectResolver {
 
     private Collection<String> redirectGrantTypes = Arrays.asList("implicit", "authorization_code");
 
-    private boolean matchSubdomains = true;
+    /**
+     * Whether the requested redirect host may be a sub-domain of the registered host.
+     *
+     * Default flipped to {@code false} (CVE-2018-1260 hardening): suffix matching with
+     * {@code String#endsWith} is unsafe because it lacks a {@code .} boundary anchor —
+     * an attacker who registers a DNS name ending with the registered host string
+     * (e.g. {@code evilapp.example.com} when the registered redirect is
+     * {@code https://app.example.com/cb}) can exfiltrate authorization codes.
+     */
+    private boolean matchSubdomains = false;
 
     /**
      * Flag to indicate that requested URIs will match if they are a subdomain of the registered value.
@@ -131,10 +140,19 @@ public class DefaultRedirectResolver implements RedirectResolver {
      * @return true if they match
      */
     protected boolean hostMatches(String registered, String requested) {
-        if (matchSubdomains) {
-            return requested.endsWith(registered);
+        if (registered == null || requested == null) {
+            return false;
         }
-        return registered.equals(requested);
+        if (registered.equals(requested)) {
+            return true;
+        }
+        if (matchSubdomains) {
+            // Anchor on a `.` boundary so that "evilapp.example.com" no longer
+            // matches "app.example.com".  Same hardening as Spring Security
+            // OAuth 2.3.5.RELEASE (CVE-2018-1260).
+            return requested.endsWith("." + registered);
+        }
+        return false;
     }
 
     /**
