@@ -52,6 +52,13 @@ import com.nimbusds.jwt.JWTClaimsSet;
 public class TwoFactorAuthenticationProvider extends AbstractAuthenticationProvider {
     private static final Logger logger =LoggerFactory.getLogger(TwoFactorAuthenticationProvider.class);
 
+    /**
+     * Maximum consecutive failed TFA attempts on a single TwoFactor session
+     * before the session is invalidated. NIST SP 800-63B 5.2.2 recommends
+     * rate-limiting authenticator verification.
+     */
+    private static final int MAX_TFA_ATTEMPTS = 5;
+
     Map<String,AbstractAuthenticationProvider> twoFactorProvider = new HashMap<>();
     
     public String getProviderName() {
@@ -86,7 +93,15 @@ public class TwoFactorAuthenticationProvider extends AbstractAuthenticationProvi
                  //尝试刷新会话
                  logger.trace("Try to  get user {} , sessionId [{}]" , userId, sessionId);
                  Session session  = sessionManager.getTwoFactor(sessionId);
-                 if(session != null) {//有会话
+                 if(session == null) {//无会话
+                     logger.debug("Session is timeout , sessionId [{}]" , sessionId);
+                 } else if (session.getTwoFactorBadAttempts() >= MAX_TFA_ATTEMPTS) {
+                     // Too many failed TFA attempts on this session — invalidate
+                     // and force phase-1 re-validation.
+                     logger.warn("TwoFactor session {} exceeded {} failed attempts; invalidating.",
+                             sessionId, MAX_TFA_ATTEMPTS);
+                     sessionManager.removeTwoFactor(sessionId);
+                 } else {//有会话
                      Authentication twoFactorAuth  = null;
                      SignPrincipal principal =(SignPrincipal)  session.getAuthentication().getPrincipal();
                      String loginType;
@@ -126,10 +141,14 @@ public class TwoFactorAuthenticationProvider extends AbstractAuthenticationProvi
                                 WebConstants.LOGIN_RESULT.SUCCESS);
                          return session.getAuthentication();
                      }else {
-                         logger.debug("twoFactorAuth fail .");
+                         // Failed attempt — increment per-session counter and persist.
+                         session.setTwoFactorBadAttempts(session.getTwoFactorBadAttempts() + 1);
+                         sessionManager.createTwoFactor(sessionId, session);
+                         logger.warn("twoFactorAuth fail (sessionId={}, attempt {}/{}).",
+                                 sessionId,
+                                 session.getTwoFactorBadAttempts(),
+                                 MAX_TFA_ATTEMPTS);
                      }
-                 }else {//无会话
-                     logger.debug("Session is timeout , sessionId [{}]" , sessionId);
                  }
              }else {//验证失效
                  logger.debug("jwt token is not validate .");

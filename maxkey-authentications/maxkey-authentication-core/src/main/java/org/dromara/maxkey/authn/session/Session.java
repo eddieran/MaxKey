@@ -37,9 +37,12 @@ public class Session implements Serializable{
     public LocalDateTime lastAccessTime;
     
     public LocalDateTime expiredTime;
-    
+
     public Authentication authentication;
-    
+
+    /** Number of consecutive failed TFA attempts on this TwoFactor session. */
+    public int twoFactorBadAttempts = 0;
+
     Map<String , VisitedDto> visited = new HashMap<>();
     
     public Session() {
@@ -103,6 +106,14 @@ public class Session implements Serializable{
 
     public void setAuthentication(Authentication authentication) {
         this.authentication = authentication;
+    }
+
+    public int getTwoFactorBadAttempts() {
+        return twoFactorBadAttempts;
+    }
+
+    public void setTwoFactorBadAttempts(int twoFactorBadAttempts) {
+        this.twoFactorBadAttempts = twoFactorBadAttempts;
     }
 
     public void visited(VisitedDto visited) {
